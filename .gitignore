@@ -1,0 +1,6 @@
+/node_modules
+/poppler
+/dist
+/output
+.env
+Thumbs.db
