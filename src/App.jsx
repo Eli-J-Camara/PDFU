@@ -1,5 +1,8 @@
 import React, { useState, useCallback } from 'react'
 
+const isRenderable = (p) => /\.(png|jpe?g)$/i.test(p)
+const toFileUrl = (p) => 'file:///' + p.replace(/\\/g, '/')
+
 const STATUS_COLORS = {
   pending: '#888',
   converting: '#4fc3f7',
@@ -70,9 +73,9 @@ export default function App() {
         prev.map((f) => (f.path === file.path ? { ...f, status: 'converting' } : f))
       )
       try {
-        await window.electronAPI.convertPdf({ filePath: file.path, format, outputDir })
+        const result = await window.electronAPI.convertPdf({ filePath: file.path, format, outputDir })
         setFiles((prev) =>
-          prev.map((f) => (f.path === file.path ? { ...f, status: 'done' } : f))
+          prev.map((f) => (f.path === file.path ? { ...f, status: 'done', images: result.images || [] } : f))
         )
       } catch (err) {
         setFiles((prev) =>
@@ -88,6 +91,7 @@ export default function App() {
 
   const hasPending = files.some((f) => f.status === 'pending')
   const isConverting = files.some((f) => f.status === 'converting')
+  const convertedImages = files.filter((f) => f.status === 'done' && f.images?.length).flatMap((f) => f.images)
 
   return (
     <div style={s.page}>
@@ -105,8 +109,12 @@ export default function App() {
           disabled={isConverting}
         >
           <option value="png">PNG</option>
-          <option value="jpg">JPG</option>
+          <option value="jpg">JPEG</option>
+          <option value="jpegcmyk">JPEG (CMYK)</option>
           <option value="tiff">TIFF</option>
+          <option value="ppm">PPM</option>
+          <option value="mono">PBM (Monochrome)</option>
+          <option value="gray">PGM (Grayscale)</option>
         </select>
 
         <button
@@ -149,17 +157,43 @@ export default function App() {
       </div>
 
       {files.length > 0 && (
-        <div style={s.list}>
-          {files.map((f) => (
-            <div key={f.path} style={s.listItem}>
-              <span style={s.fileName} title={f.path}>
-                {f.name}
-              </span>
-              <span style={{ ...s.statusBadge, color: STATUS_COLORS[f.status] }}>
-                {STATUS_LABELS[f.status]}
-              </span>
+        <div style={s.twoCol}>
+          <div style={s.queuePanel}>
+            <div style={s.colHeader}>PDF Queue</div>
+            <div style={s.list}>
+              {files.map((f) => (
+                <div key={f.path} style={s.listItem}>
+                  <span style={s.fileName} title={f.path}>{f.name}</span>
+                  <span style={{ ...s.statusBadge, color: STATUS_COLORS[f.status] }}>
+                    {STATUS_LABELS[f.status]}
+                  </span>
+                </div>
+              ))}
             </div>
-          ))}
+          </div>
+
+          {convertedImages.length > 0 && (
+            <div style={s.imagesPanel}>
+              <div style={s.colHeader}>Converted Images</div>
+              <div style={s.imageGrid}>
+                {convertedImages.map((imgPath) => (
+                  <div
+                    key={imgPath}
+                    style={s.imageTile}
+                    onClick={() => window.electronAPI.showItemInFolder(imgPath)}
+                    title={imgPath}
+                  >
+                    {isRenderable(imgPath) ? (
+                      <img src={toFileUrl(imgPath)} style={s.imgThumb} alt="" />
+                    ) : (
+                      <div style={s.fileIconBox}>&#128196;</div>
+                    )}
+                    <span style={s.imgName}>{imgPath.split(/[\\/]/).pop()}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -320,5 +354,74 @@ const s = {
     fontSize: 12,
     fontWeight: 600,
     whiteSpace: 'nowrap',
+  },
+  twoCol: {
+    display: 'flex',
+    gap: 16,
+    alignItems: 'flex-start',
+  },
+  queuePanel: {
+    flex: '0 0 42%',
+    minWidth: 0,
+  },
+  imagesPanel: {
+    flex: 1,
+    minWidth: 0,
+  },
+  colHeader: {
+    fontSize: 11,
+    fontWeight: 700,
+    color: '#667',
+    textTransform: 'uppercase',
+    letterSpacing: 1.5,
+    marginBottom: 8,
+  },
+  imageGrid: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: 10,
+    maxHeight: 400,
+    overflowY: 'auto',
+  },
+  imageTile: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 5,
+    cursor: 'pointer',
+    padding: 8,
+    borderRadius: 6,
+    background: '#16213e',
+    border: '1px solid #2a2a4e',
+    width: 116,
+    boxSizing: 'border-box',
+  },
+  imgThumb: {
+    width: 100,
+    height: 78,
+    objectFit: 'contain',
+    background: '#0d1526',
+    borderRadius: 3,
+    display: 'block',
+  },
+  fileIconBox: {
+    width: 100,
+    height: 78,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    background: '#0d1526',
+    borderRadius: 3,
+    fontSize: 30,
+  },
+  imgName: {
+    fontSize: 10,
+    color: '#888',
+    textAlign: 'center',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    maxWidth: 100,
+    width: '100%',
   },
 }

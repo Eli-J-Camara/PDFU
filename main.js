@@ -1,5 +1,6 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron')
 const path = require('path')
+const fs = require('fs')
 const { spawn } = require('child_process')
 
 const PDFTOPPM = path.join(
@@ -54,16 +55,41 @@ ipcMain.handle('convert-pdf', async (event, { filePath, format, outputDir }) => 
     const name = path.basename(filePath, '.pdf')
     const outputPrefix = path.join(dir, name)
 
-    const formatFlag = format === 'jpg' ? '-jpeg' : format === 'tiff' ? '-tiff' : '-png'
+    const FORMAT_FLAGS = {
+      png: '-png',
+      jpg: '-jpeg',
+      jpegcmyk: '-jpegcmyk',
+      tiff: '-tiff',
+      mono: '-mono',
+      gray: '-gray',
+      ppm: null,
+    }
+    const formatFlag = Object.prototype.hasOwnProperty.call(FORMAT_FLAGS, format)
+      ? FORMAT_FLAGS[format]
+      : '-png'
+    const spawnArgs = formatFlag
+      ? [formatFlag, filePath, outputPrefix]
+      : [filePath, outputPrefix]
 
-    const proc = spawn(PDFTOPPM, [formatFlag, filePath, outputPrefix])
+    const proc = spawn(PDFTOPPM, spawnArgs)
 
     let stderr = ''
     proc.stderr.on('data', (d) => { stderr += d.toString() })
 
     proc.on('close', (code) => {
       if (code === 0) {
-        resolve({ success: true, outputDir: dir })
+        const EXT_MAP = {
+          png: 'png', jpg: 'jpg', jpegcmyk: 'jpg',
+          tiff: 'tif', mono: 'pbm', gray: 'pgm', ppm: 'ppm',
+        }
+        const ext = EXT_MAP[format] || 'png'
+        const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        const re = new RegExp(`^${escaped}(?:-\\d+)?\\.${ext}$`)
+        const images = fs.readdirSync(dir)
+          .filter(f => re.test(f))
+          .sort()
+          .map(f => path.join(dir, f))
+        resolve({ success: true, outputDir: dir, images })
       } else {
         reject(new Error(stderr.trim() || `pdftoppm exited with code ${code}`))
       }
@@ -71,4 +97,8 @@ ipcMain.handle('convert-pdf', async (event, { filePath, format, outputDir }) => 
 
     proc.on('error', (err) => reject(err))
   })
+})
+
+ipcMain.handle('show-item-in-folder', (event, filePath) => {
+  shell.showItemInFolder(filePath)
 })
